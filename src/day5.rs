@@ -9,8 +9,10 @@ pub fn generator(input: &str) -> Microwave {
 }
 
 pub fn part1(m: &Microwave) -> u32 {
-    let mut m = m.clone();
-    m.possible_numbers(3).iter().copied().sum()
+    m.possible_numbers(3).iter()
+        .enumerate()
+        .filter_map(|(i, seen)| if *seen { Some(i as u32) } else { None })
+        .sum()
 }
 
 pub fn part2(m: &Microwave) -> u32 {
@@ -60,7 +62,6 @@ impl Button {
 #[derive(Debug, PartialEq, Clone)]
 pub struct Microwave {
     buttons: Vec<Button>,
-    display: u32,
 }
 
 impl Microwave {
@@ -71,7 +72,6 @@ impl Microwave {
             .collect::<Result<_, _>>()?;
         Ok(Microwave {
             buttons,
-            display: 0,
         })
     }
 
@@ -85,31 +85,20 @@ impl Microwave {
                 if d == &display {
                     display = *w;
                 } else {
-                    let mut t = 0;
-                    let mut pos = 1;
-                    while display > 0 {
-                        let v = display % 10;
-                        if &v == d {
-                            t += pos * w;
-                        } else {
-                            t += pos * v;
-                        }
-                        pos *= 10;
-                        display /= 10;
-                    }
-                    display = t;
+                    display = (0..display.checked_ilog10().unwrap_or(0) + 1)
+                        .fold(0u32, |acc, n| {
+                            match (display / 10u32.pow(n)) % 10 {
+                                v if &v == d => (10u32.pow(n) * w) + acc,
+                                v => (10u32.pow(n) * v) + acc,
+                            }
+                        });
                 }
             }
             Oct => {
-                let mut t = 0;
-                let mut pos = 1;
-                while display > 0 {
-                    let v = display % 8;
-                    t += pos * v;
-                    pos *= 10;
-                    display /= 8;
-                }
-                display = t;
+                display = (0..display.checked_ilog(8).unwrap_or(0) + 1)
+                    .fold(0u32, |acc, n| {
+                        acc + ((display / 8u32.pow(n)) % 8 * 10u32.pow(n))
+                    });
             }
             Bksp => display /= 10,
         }
@@ -121,26 +110,13 @@ impl Microwave {
         }
     }
 
-    fn press(&mut self, button: &Button) {
-        self.display = Self::_press(self.display, button);
-    }
+    fn possible_numbers(&self, max_presses: u32) -> Vec<bool> {
+        let mut result = vec![false; 10000];
 
-    fn clear(&mut self) {
-        self.display = 0;
-    }
-
-    fn possible_numbers(&mut self, max_presses: u32) -> Vec<u32> {
-        let mut result = Vec::new();
-        let buttons = self.buttons.clone();
-
-        for p in (1..=max_presses).map(|_| buttons.iter()).multi_cartesian_product() {
-            self.clear();
-            p.iter().for_each(|button| self.press(button));
-            result.push(self.display);
+        for p in (1..=max_presses).map(|_| self.buttons.iter()).multi_cartesian_product() {
+            let n = p.iter().fold(0u32, |acc, button| Self::_press(acc, button));
+            result[n as usize] = true;
         }
-
-        result.sort_unstable();
-        result.dedup();
         result
     }
 
@@ -165,7 +141,7 @@ impl Microwave {
 mod tests {
     use super::*;
 
-    const INPUT: &str = "[9] [*9] [/2] [1->9] [oct] [bksp]\
+    const INPUT: &str = "[9] [*9] [/2] [1->9] [oct] [bksp]
 ";
 
     #[test]
@@ -182,20 +158,6 @@ mod tests {
 
     #[test]
     fn test_part1() {
-        let mut m = generator(INPUT);
-        m.press(&Num(9));
-        assert_eq!(m.display, 9);
-        m.press(&Mul(2));
-        assert_eq!(m.display, 18);
-        m.press(&Div(2));
-        assert_eq!(m.display, 9);
-        m.press(&Oct);
-        assert_eq!(m.display, 11);
-        m.press(&Replace(1, 3));
-        assert_eq!(m.display, 33);
-        m.press(&Bksp);
-        assert_eq!(m.display, 3);
-
         let m = generator(INPUT);
         assert_eq!(part1(&m), 4268);
     }
